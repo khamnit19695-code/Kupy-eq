@@ -3,6 +3,8 @@
 
     <!-- Required for system-wide cross-app audio DSP (NO screen capture / MediaProjection) -->
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
+    <!-- Required ONLY by Android Visualizer API to drive per-band LED VU meters from audio mix -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />

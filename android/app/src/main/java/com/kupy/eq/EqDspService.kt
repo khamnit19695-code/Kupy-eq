@@ -12,16 +12,21 @@ import android.media.audiofx.AudioEffect
 import android.media.audiofx.BassBoost
 import android.media.audiofx.DynamicsProcessing
 import android.media.audiofx.Equalizer
+import android.media.audiofx.Virtualizer
+import android.media.audiofx.Visualizer
 import android.os.Binder
 import android.os.Build
 import android.os.IBinder
 import android.util.Log
 import org.json.JSONObject
+import kotlin.math.hypot
+import kotlin.math.log10
 
 /**
  * System-wide cross-app audio DSP service using Android AudioEffect APIs.
- * Processes global mix (audioSessionId = 0) and any app sessions announced via
- * ACTION_OPEN_AUDIO_EFFECT_CONTROL_SESSION — NO MediaProjection / screen sharing.
+ * - Processes global mix (audioSessionId = 0) and per-app sessions via ACTION_OPEN_AUDIO_EFFECT_CONTROL_SESSION.
+ * - Uses Visualizer(0) FFT for real-time per-band LED VU meters (NO MediaProjection / screen sharing).
+ * - Supports Stereo / Mono / 5.1 / 5.1.2 / 7.1 / 7.1.2 channel modes via Virtualizer (NO room simulator).
  */
 class EqDspService : Service() {
 
@@ -40,9 +45,14 @@ class EqDspService : Service() {
     private val dynamicsMap = mutableMapOf<Int, DynamicsProcessing>()
     private val legacyEqMap = mutableMapOf<Int, Equalizer>()
     private val bassMap = mutableMapOf<Int, BassBoost>()
+    private val virtMap = mutableMapOf<Int, Virtualizer>()
+
+    private var visualizer: Visualizer? = null
+    private var meterListener: ((String) -> Unit)? = null
 
     private var lastBands = FloatArray(EQ_FREQS.size) { 0f }
     private var dspEnabled = true
+    private var outputMode = "stereo"
     var activeBackendName: String = "DynamicsProcessing"
         private set
 
@@ -58,12 +68,10 @@ class EqDspService : Service() {
 
             when (intent.action) {
                 AudioEffect.ACTION_OPEN_AUDIO_EFFECT_CONTROL_SESSION -> {
-                    Log.i(TAG, "Opened audio session: $sessionId")
                     attachToSession(sessionId)
                     applyCurrentState()
                 }
                 AudioEffect.ACTION_CLOSE_AUDIO_EFFECT_CONTROL_SESSION -> {
-                    Log.i(TAG, "Closed audio session: $sessionId")
                     releaseSession(sessionId)
                 }
             }
@@ -73,11 +81,8 @@ class EqDspService : Service() {
     override fun onCreate() {
         super.onCreate()
         startForegroundNotif()
-
-        // Attach to global output mix (session 0) for system-wide EQ
         attachToSession(0)
 
-        // Also listen for per-app audio sessions (Spotify, YouTube Music, VLC, etc.)
         val filter = IntentFilter().apply {
             addAction(AudioEffect.ACTION_OPEN_AUDIO_EFFECT_CONTROL_SESSION)
             addAction(AudioEffect.ACTION_CLOSE_AUDIO_EFFECT_CONTROL_SESSION)
@@ -87,19 +92,100 @@ class EqDspService : Service() {
         } else {
             registerReceiver(sessionReceiver, filter)
         }
+
+        startVisualizerIfPermitted()
     }
 
-    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        return START_STICKY
-    }
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int = START_STICKY
 
     override fun onBind(intent: Intent?): IBinder = binder
 
     override fun onDestroy() {
         try { unregisterReceiver(sessionReceiver) } catch (_: Exception) {}
+        stopVisualizer()
         dynamicsMap.keys.toList().forEach { releaseSession(it) }
         legacyEqMap.keys.toList().forEach { releaseSession(it) }
         super.onDestroy()
+    }
+
+    fun setMeterListener(listener: ((String) -> Unit)?) {
+        meterListener = listener
+    }
+
+    fun startVisualizerIfPermitted() {
+        if (visualizer != null) return
+        try {
+            val v = Visualizer(0).apply {
+                captureSize = Visualizer.getCaptureSizeRange()[1].coerceAtMost(1024)
+                setDataCaptureListener(object : Visualizer.OnDataCaptureListener {
+                    override fun onWaveFormDataCapture(v: Visualizer?, waveform: ByteArray?, samplingRate: Int) {}
+                    override fun onFftDataCapture(v: Visualizer?, fft: ByteArray?, samplingRate: Int) {
+                        if (fft == null || fft.size < 4) return
+                        emitFftMeters(fft, samplingRate / 1000)
+                    }
+                }, Visualizer.getMaxCaptureRate() / 2, false, true)
+                enabled = true
+            }
+            visualizer = v
+            Log.i(TAG, "Visualizer(0) started for real-time per-band LED VU meters")
+        } catch (e: Exception) {
+            Log.w(TAG, "Visualizer unavailable (check RECORD_AUDIO permission): ${e.message}")
+        }
+    }
+
+    private fun stopVisualizer() {
+        try {
+            visualizer?.enabled = false
+            visualizer?.release()
+        } catch (_: Exception) {}
+        visualizer = null
+    }
+
+    private fun emitFftMeters(fft: ByteArray, sampleRateHz: Int) {
+        val listener = meterListener ?: return
+        val n = fft.size
+        val sr = if (sampleRateHz > 0) sampleRateHz.toFloat() else 48000f
+        val binHz = sr / n.toFloat()
+
+        fun bandDb(minHz: Float, maxHz: Float): Double {
+            val startBin = (minHz / binHz).toInt().coerceIn(1, n / 2 - 1)
+            val endBin = (maxHz / binHz).toInt().coerceIn(startBin, n / 2 - 1)
+            var sumSq = 0.0
+            var count = 0
+            for (k in startBin..endBin) {
+                val re = fft[2 * k].toDouble()
+                val im = fft[2 * k + 1].toDouble()
+                val mag = hypot(re, im) / 128.0
+                sumSq += mag * mag
+                count++
+            }
+            val rms = if (count > 0) kotlin.math.sqrt(sumSq / count) else 0.0
+            val db = 20.0 * log10(rms.coerceAtLeast(1e-4))
+            // Map roughly [-50..0 dBFS] -> [-12..+8 VU scale]
+            return ((db + 42.0) * 0.48 - 10.0).coerceIn(-12.0, 9.0)
+        }
+
+        val sub = bandDb(20f, 60f)
+        val subBass = bandDb(60f, 150f)
+        val midBass = bandDb(150f, 500f)
+        val mid = bandDb(500f, 2000f)
+        val midHi = bandDb(2000f, 6000f)
+        val hi = bandDb(6000f, 20000f)
+        val master = listOf(sub, subBass, midBass, mid, midHi, hi).maxOrNull() ?: -12.0
+
+        val json = JSONObject().apply {
+            put("masterDb", master)
+            put("bands", JSONObject().apply {
+                put("Sub", sub)
+                put("SubBass", subBass)
+                put("MidBass", midBass)
+                put("Mid", mid)
+                put("MidHi", midHi)
+                put("Hi", hi)
+            })
+        }.toString()
+
+        listener(json)
     }
 
     private fun startForegroundNotif() {
@@ -124,7 +210,11 @@ class EqDspService : Service() {
     private fun attachToSession(sessionId: Int) {
         if (dynamicsMap.containsKey(sessionId) || legacyEqMap.containsKey(sessionId)) return
 
-        // Prefer 31-band DynamicsProcessing (Android 9+ / API 28+)
+        try {
+            val virt = Virtualizer(0, sessionId)
+            virtMap[sessionId] = virt
+        } catch (_: Exception) {}
+
         try {
             val config = DynamicsProcessing.Config.Builder(
                 DynamicsProcessing.VARIANT_FAVOR_FREQUENCY_RESOLUTION,
@@ -136,29 +226,23 @@ class EqDspService : Service() {
             ).build()
 
             val dp = DynamicsProcessing(0, sessionId, config)
-            val postEq = dp.getPostEqAllChannelsTo(0) // initialize
             for (i in EQ_FREQS.indices) {
-                val band = DynamicsProcessing.EqBand(true, EQ_FREQS[i], lastBands[i])
-                dp.setPostEqBandAllChannelsTo(i, band)
+                dp.setPostEqBandAllChannelsTo(i, DynamicsProcessing.EqBand(true, EQ_FREQS[i], lastBands[i]))
             }
             dp.enabled = dspEnabled
             dynamicsMap[sessionId] = dp
             activeBackendName = "DynamicsProcessing 31-Band"
-            Log.i(TAG, "Attached DynamicsProcessing to session $sessionId")
             return
         } catch (e: Exception) {
             Log.w(TAG, "DynamicsProcessing unavailable on session $sessionId: ${e.message}")
         }
 
-        // Fallback to standard Equalizer + BassBoost
         try {
-            val eq = Equalizer(0, sessionId).apply { enabled = dspEnabled }
-            legacyEqMap[sessionId] = eq
+            legacyEqMap[sessionId] = Equalizer(0, sessionId).apply { enabled = dspEnabled }
             bassMap[sessionId] = BassBoost(0, sessionId).apply { enabled = dspEnabled }
             activeBackendName = "Legacy Equalizer"
-            Log.i(TAG, "Attached Legacy Equalizer to session $sessionId")
         } catch (e: Exception) {
-            Log.e(TAG, "Failed to attach any AudioEffect to session $sessionId: ${e.message}")
+            Log.e(TAG, "Failed to attach AudioEffect to session $sessionId: ${e.message}")
         }
     }
 
@@ -166,21 +250,25 @@ class EqDspService : Service() {
         dynamicsMap.remove(sessionId)?.let { try { it.release() } catch (_: Exception) {} }
         legacyEqMap.remove(sessionId)?.let { try { it.release() } catch (_: Exception) {} }
         bassMap.remove(sessionId)?.let { try { it.release() } catch (_: Exception) {} }
+        virtMap.remove(sessionId)?.let { try { it.release() } catch (_: Exception) {} }
     }
 
     fun applyStateJson(json: String) {
         try {
             val obj = JSONObject(json)
             dspEnabled = obj.optBoolean("enabled", true)
-            val bandsArr = obj.optJSONArray("bands") ?: return
-
-            for (i in 0 until bandsArr.length()) {
-                val item = bandsArr.optJSONObject(i) ?: continue
-                if (!item.has("freq")) continue
-                val freq = item.getDouble("freq").toFloat()
-                val gain = item.getDouble("gain").toFloat().coerceIn(-12f, 12f)
-                val idx = findNearestBandIndex(freq)
-                lastBands[idx] = gain
+            if (obj.has("outputMode")) {
+                outputMode = obj.optString("outputMode", "stereo").lowercase()
+            }
+            val bandsArr = obj.optJSONArray("bands")
+            if (bandsArr != null) {
+                for (i in 0 until bandsArr.length()) {
+                    val item = bandsArr.optJSONObject(i) ?: continue
+                    if (!item.has("freq")) continue
+                    val freq = item.getDouble("freq").toFloat()
+                    val gain = item.getDouble("gain").toFloat().coerceIn(-12f, 12f)
+                    lastBands[findNearestBandIndex(freq)] = gain
+                }
             }
             applyCurrentState()
         } catch (e: Exception) {
@@ -189,12 +277,30 @@ class EqDspService : Service() {
     }
 
     private fun applyCurrentState() {
+        val virtStrength: Short = when (outputMode) {
+            "mono" -> 0
+            "stereo" -> 150
+            "5.1" -> 550
+            "5.1.2" -> 700
+            "7.1" -> 850
+            "7.1.2" -> 1000
+            else -> 150
+        }
+
+        virtMap.values.forEach { virt ->
+            try {
+                if (virt.strengthSupported) {
+                    virt.setStrength(virtStrength)
+                }
+                virt.enabled = dspEnabled && outputMode != "mono" && virtStrength > 0
+            } catch (_: Exception) {}
+        }
+
         dynamicsMap.values.forEach { dp ->
             try {
                 dp.enabled = dspEnabled
                 for (i in EQ_FREQS.indices) {
-                    val band = DynamicsProcessing.EqBand(true, EQ_FREQS[i], lastBands[i])
-                    dp.setPostEqBandAllChannelsTo(i, band)
+                    dp.setPostEqBandAllChannelsTo(i, DynamicsProcessing.EqBand(true, EQ_FREQS[i], lastBands[i]))
                 }
             } catch (_: Exception) {}
         }
@@ -209,8 +315,7 @@ class EqDspService : Service() {
                 for (b in 0 until numBands) {
                     val centerHz = eq.getCenterFreq(b.toShort()) / 1000f
                     val gainDb = lastBands[findNearestBandIndex(centerHz)]
-                    val mb = (gainDb * 100f).coerceIn(minMb, maxMb).toInt().toShort()
-                    eq.setBandLevel(b.toShort(), mb)
+                    eq.setBandLevel(b.toShort(), (gainDb * 100f).coerceIn(minMb, maxMb).toInt().toShort())
                 }
             } catch (_: Exception) {}
         }

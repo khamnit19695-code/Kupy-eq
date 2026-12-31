@@ -578,12 +578,12 @@
       </div>
     </section>
 
-    <!-- 5. Output Mode, Cinema Surround, Realism & Room Simulator -->
+    <!-- 5. Output Mode, Cinema Surround & Realism -->
     <section class="module rounded-2xl p-4 space-y-4">
       <div class="flex flex-wrap items-center justify-between gap-2">
         <div>
-          <h2 class="text-xs font-bold uppercase tracking-wider text-[var(--ink-muted)]">05 · เอาต์พุต, เซอร์ราวด์ดูหนัง &amp; จำลองห้อง</h2>
-          <p class="text-xs text-[var(--ink-muted)] mt-0.5">จำลองระบบรอบทิศทางและเสียงห้องจริงผ่านหูฟัง/ลำโพงสเตอริโอ</p>
+          <h2 class="text-xs font-bold uppercase tracking-wider text-[var(--ink-muted)]">05 · เอาต์พุต &amp; เซอร์ราวด์ดูหนัง</h2>
+          <p class="text-xs text-[var(--ink-muted)] mt-0.5">เลือกระบบเสียง Stereo / Mono / 5.1 / 5.1.2 / 7.1 / 7.1.2 (ไม่จำลองห้อง)</p>
         </div>
         <span id="outModeBadge" class="text-xs font-mono font-semibold px-2.5 py-1 rounded-md border border-[var(--line)] bg-[var(--bg-chassis)]" style="color: var(--accent);">STEREO</span>
       </div>
@@ -630,8 +630,8 @@
             <span>SPEAKER MAP</span>
             <span id="spkCountLabel">2 CH</span>
           </div>
-          <svg id="spkMap" viewBox="0 0 220 150" class="w-full max-w-[240px] h-auto" role="img" aria-label="แผนผังลำโพงจำลอง">
-            <!-- Room outline -->
+          <svg id="spkMap" viewBox="0 0 220 150" class="w-full max-w-[240px] h-auto" role="img" aria-label="แผนผังลำโพง">
+            <!-- Outline -->
             <rect x="20" y="14" width="180" height="122" rx="12" fill="none" stroke="#3c2654" stroke-width="1.5" stroke-dasharray="4 3" />
             <!-- Screen bar at top -->
             <rect x="74" y="6" width="72" height="5" rx="2.5" fill="#4c3368" />
@@ -651,65 +651,6 @@
             <g class="spk-node" data-spk="Ltf"><circle cx="76" cy="62" r="8" fill="#231633" stroke="#4c3368" stroke-width="1.5" stroke-dasharray="2 1.5" /><text x="76" y="65" text-anchor="middle" font-size="6.5" font-family="monospace" fill="#9b86ad">H1</text></g>
             <g class="spk-node" data-spk="Rtf"><circle cx="144" cy="62" r="8" fill="#231633" stroke="#4c3368" stroke-width="1.5" stroke-dasharray="2 1.5" /><text x="144" y="65" text-anchor="middle" font-size="6.5" font-family="monospace" fill="#9b86ad">H2</text></g>
           </svg>
-          <div id="roomMiniDim" class="text-xs font-mono text-[#a792bb]">ห้อง: 5.0 × 7.0 ม. (35.0 ตร.ม.)</div>
-        </div>
-      </div>
-
-      <!-- Room Simulator -->
-      <div class="rounded-xl border border-[var(--line)] bg-[var(--bg-chassis)] p-3.5 space-y-3">
-        <div class="flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <div class="text-xs font-bold">จำลองห้องฟัง (Room Acoustics Simulator)</div>
-            <div id="roomStats" class="text-xs text-[var(--ink-muted)] font-mono">ขนาด 5.0 × 7.0 ม. · พื้นที่ 35 ตร.ม. · RT60 ~0.50 วิ</div>
-          </div>
-          <button id="roomBtn" type="button" aria-pressed="false"
-            class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-semibold border border-[var(--line)] bg-[var(--bg-module)] text-[var(--ink-muted)] cursor-pointer shrink-0 transition">
-            <span id="roomLed" class="led-dot"></span>
-            <span id="roomLabel">OFF</span>
-          </button>
-        </div>
-
-        <!-- Quick Room Size Presets -->
-        <div class="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
-          <button type="button" data-rw="3.5" data-rl="4" class="room-preset shrink-0 px-2.5 py-1 rounded-full text-xs border border-[var(--line)] bg-[var(--bg-module)] hover:border-[var(--accent)] cursor-pointer">ห้องนอน 3.5×4 ม.</button>
-          <button type="button" data-rw="5" data-rl="7" class="room-preset shrink-0 px-2.5 py-1 rounded-full text-xs border border-[var(--line)] bg-[var(--bg-module)] hover:border-[var(--accent)] cursor-pointer">ห้องดูหนัง 5×7 ม.</button>
-          <button type="button" data-rw="10" data-rl="14" class="room-preset shrink-0 px-2.5 py-1 rounded-full text-xs border border-[var(--line)] bg-[var(--bg-module)] hover:border-[var(--accent)] cursor-pointer">โรงหนังเล็ก 10×14 ม.</button>
-          <button type="button" data-rw="18" data-rl="24" class="room-preset shrink-0 px-2.5 py-1 rounded-full text-xs border border-[var(--line)] bg-[var(--bg-module)] hover:border-[var(--accent)] cursor-pointer">ฮอลล์ 18×24 ม.</button>
-        </div>
-
-        <!-- Width / Length / Mix Controls -->
-        <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
-          <div class="space-y-1.5">
-            <div class="flex items-center justify-between gap-1 text-xs">
-              <label for="roomWidthNum" class="font-medium">ความกว้างห้อง</label>
-              <label class="inline-flex items-center gap-1 rounded border border-[var(--line)] bg-[var(--bg-module)] px-1.5 py-0.5">
-                <input id="roomWidthNum" type="number" inputmode="decimal" min="2" max="25" step="0.5" value="5"
-                  class="w-12 bg-transparent text-right font-mono tabular-nums text-[var(--ink)] outline-none" />
-                <span class="text-[var(--ink-muted)] font-mono">ม.</span>
-              </label>
-            </div>
-            <input id="roomWidthSlider" type="range" min="2" max="25" step="0.5" value="5" class="hw-slider" />
-          </div>
-
-          <div class="space-y-1.5">
-            <div class="flex items-center justify-between gap-1 text-xs">
-              <label for="roomLengthNum" class="font-medium">ความยาวห้อง</label>
-              <label class="inline-flex items-center gap-1 rounded border border-[var(--line)] bg-[var(--bg-module)] px-1.5 py-0.5">
-                <input id="roomLengthNum" type="number" inputmode="decimal" min="2" max="30" step="0.5" value="7"
-                  class="w-12 bg-transparent text-right font-mono tabular-nums text-[var(--ink)] outline-none" />
-                <span class="text-[var(--ink-muted)] font-mono">ม.</span>
-              </label>
-            </div>
-            <input id="roomLengthSlider" type="range" min="2" max="30" step="0.5" value="7" class="hw-slider" />
-          </div>
-
-          <div class="space-y-1.5">
-            <div class="flex items-center justify-between gap-1 text-xs">
-              <label for="roomMix" class="font-medium">ความก้องห้อง (Mix)</label>
-              <span id="roomMixVal" class="font-mono tabular-nums" style="color: var(--accent);">28%</span>
-            </div>
-            <input id="roomMix" type="range" min="0" max="100" step="1" value="28" class="hw-slider" />
-          </div>
         </div>
       </div>
     </section>
@@ -1358,45 +1299,15 @@
       const roomMixEl = document.getElementById('roomMix');
       const roomMixVal = document.getElementById('roomMixVal');
 
-      roomBtn.addEventListener('click', () => {
-        roomOn = !roomOn;
-        roomBtn.setAttribute('aria-pressed', String(roomOn));
-        roomLed.classList.toggle('active', roomOn);
-        roomLabel.textContent = roomOn ? 'ON' : 'OFF';
-        applyRoomParams();
-        statusLine.textContent = roomOn
-          ? `เปิดจำลองห้อง ${roomWidth.toFixed(1)} × ${roomLength.toFixed(1)} ม.`
-          : 'ปิดจำลองห้องแล้ว';
-      });
-      roomWidthSlider.addEventListener('input', () => {
-        roomWidthNum.value = roomWidthSlider.value;
-        setRoomDimensions(roomWidthSlider.value, roomLength, false);
-      });
-      roomLengthSlider.addEventListener('input', () => {
-        roomLengthNum.value = roomLengthSlider.value;
-        setRoomDimensions(roomWidth, roomLengthSlider.value, false);
-      });
-      roomWidthNum.addEventListener('change', () => setRoomDimensions(roomWidthNum.value, roomLength, true));
-      roomLengthNum.addEventListener('change', () => setRoomDimensions(roomWidth, roomLengthNum.value, true));
-      roomMixEl.addEventListener('input', () => {
-        const v = parseInt(roomMixEl.value, 10);
-        roomMix = v / 100;
-        roomMixVal.textContent = `${v}%`;
-        applyRoomParams();
-      });
-      document.querySelectorAll('.room-preset').forEach((btn) => {
-        btn.addEventListener('click', () => {
-          setRoomDimensions(btn.dataset.rw, btn.dataset.rl, true);
-          if (!roomOn) {
-            roomOn = true;
-            roomBtn.setAttribute('aria-pressed', 'true');
-            roomLed.classList.add('active');
-            roomLabel.textContent = 'ON';
-            applyRoomParams();
-          }
-          statusLine.textContent = `ตั้งขนาดห้องจำลอง ${roomWidth.toFixed(1)} × ${roomLength.toFixed(1)} ม.`;
+      if (roomBtn && roomWidthSlider && roomLengthSlider && roomMixEl) {
+        roomBtn.addEventListener('click', () => {
+          roomOn = !roomOn;
+          roomBtn.setAttribute('aria-pressed', String(roomOn));
+          roomLed.classList.toggle('active', roomOn);
+          roomLabel.textContent = roomOn ? 'ON' : 'OFF';
+          applyRoomParams();
         });
-      });
+      }
 
       function initSpatialNodes() {
         monoDownmix = ctx.createGain();
@@ -1952,8 +1863,10 @@
         outMode = 'stereo';
         realismOn = false; realismAmount = 0.65; realismAmt.value = '65'; realismAmtVal.textContent = '65%';
         realismBtn.setAttribute('aria-pressed', 'false'); realismLed.classList.remove('active'); realismLabel.textContent = 'OFF';
-        roomOn = false; roomMix = 0.28; roomMixEl.value = '28'; roomMixVal.textContent = '28%';
-        roomBtn.setAttribute('aria-pressed', 'false'); roomLed.classList.remove('active'); roomLabel.textContent = 'OFF';
+        roomOn = false; roomMix = 0.28;
+        if (roomMixEl) roomMixEl.value = '28';
+        if (roomMixVal) roomMixVal.textContent = '28%';
+        if (roomBtn) { roomBtn.setAttribute('aria-pressed', 'false'); roomLed.classList.remove('active'); roomLabel.textContent = 'OFF'; }
         setRoomDimensions(5, 7, true);
         updateSpeakerMapUI();
         applySurroundParams();
@@ -2017,6 +1930,28 @@
           els[i].className = cls;
         }
       }
+
+      // Real-time cross-app audio meter hook driven by Android Visualizer(0) FFT
+      window.__kupyNativeMeters = function (data) {
+        if (!data) return;
+        if (typeof data.masterDb === 'number') {
+          const db = Math.max(-12, Math.min(9, data.masterDb));
+          masterDbSmooth = (typeof masterDbSmooth === 'number' ? masterDbSmooth : -12) * 0.4 + db * 0.6;
+          masterPeakDb = Math.max((typeof masterPeakDb === 'number' ? masterPeakDb : -12) - 0.16, masterDbSmooth);
+          renderLed(masterLedEls, masterDbSmooth, masterPeakDb);
+        }
+        if (data.bands && typeof data.bands === 'object') {
+          crossCfg.forEach((c) => {
+            const v = data.bands[c.id];
+            if (typeof v === 'number' && crossLedEls[c.id]) {
+              const db = Math.max(-12, Math.min(9, v));
+              crossDbSmooth[c.id] = (crossDbSmooth[c.id] ?? -12) * 0.45 + db * 0.55;
+              crossPeakDb[c.id] = Math.max((crossPeakDb[c.id] ?? -12) - 0.18, crossDbSmooth[c.id]);
+              renderLed(crossLedEls[c.id], crossDbSmooth[c.id], crossPeakDb[c.id]);
+            }
+          });
+        }
+      };
 
       function computeRmsDb(analyserNode, buf, trimDb = 0) {
         analyserNode.getFloatTimeDomainData(buf);
@@ -2192,8 +2127,14 @@
             bands.push({ id: label, gain: val });
           }
         });
+        const activeOutBtn = document.querySelector('.out-btn[aria-pressed="true"], .out-btn.active');
+        const outBadge = document.getElementById('outModeBadge');
+        const outputMode = (activeOutBtn && activeOutBtn.dataset.out)
+          ? activeOutBtn.dataset.out
+          : (outBadge ? outBadge.textContent.trim().toLowerCase() : 'stereo');
         return {
           enabled: BRIDGE_MODE.enabled,
+          outputMode,
           timestamp: Date.now(),
           bands
         };

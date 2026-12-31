@@ -28,7 +28,10 @@ import org.json.JSONObject
 
 /**
  * 100% Native Android & Android TV Studio Console UI (NO WebView / NO HTML).
- * Talks directly to EqDspService (DynamicsProcessing / Equalizer / Virtualizer / Visualizer).
+ * Includes:
+ * - Master + 6-Band Crossover (Live LED VU Meters + Gain/Trim Sliders)
+ * - Stereo / Mono / 5.1 / 5.1.2 / 7.1 / 7.1.2 (NO room simulator)
+ * - Presets + 10-Band Graphic EQ (-12 to +12 dB)
  */
 class MainActivity : AppCompatActivity() {
 
@@ -53,6 +56,10 @@ class MainActivity : AppCompatActivity() {
     private lateinit var statusText: TextView
     private lateinit var powerBtn: Button
     private val bandMeters = mutableMapOf<String, LedMeterView>()
+    private val crossGains = mutableMapOf(
+        "Sub" to 0f, "SubBass" to 0f, "MidBass" to 0f,
+        "Mid" to 0f, "MidHi" to 0f, "Hi" to 0f
+    )
     private val outButtons = mutableMapOf<String, Button>()
     private val eqSeekBars = mutableListOf<SeekBar>()
     private val eqValueLabels = mutableListOf<TextView>()
@@ -185,19 +192,19 @@ class MainActivity : AppCompatActivity() {
         root.addView(header)
         root.addView(spacer(12))
 
-        // 2. Master + 6-Band Real-time LED VU Meters
-        val meterCard = LinearLayout(this).apply {
+        // 2. Master + 6-Band Crossover (Live LED VU Meters + Gain/Trim Sliders)
+        val crossCard = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             background = cardBg(bgChassis, lineColor, 18)
             setPadding(dp(16), dp(14), dp(16), dp(14))
         }
-        meterCard.addView(sectionTitle("01 · MASTER & 6-BAND LED METERS (REAL-TIME FFT)"))
-        meterCard.addView(spacer(8))
+        crossCard.addView(sectionTitle("01 · MASTER & 6-BAND CROSSOVER (LED + GAIN TRIM)"))
+        crossCard.addView(spacer(8))
         masterMeter = LedMeterView(this).apply {
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(18))
         }
-        meterCard.addView(masterMeter)
-        meterCard.addView(spacer(12))
+        crossCard.addView(masterMeter)
+        crossCard.addView(spacer(12))
 
         val crossBands = listOf(
             "Sub" to "SUB (20–60 Hz)",
@@ -208,25 +215,64 @@ class MainActivity : AppCompatActivity() {
             "Hi" to "HIGH (6k–20k Hz)"
         )
         crossBands.forEach { (id, label) ->
-            val row = LinearLayout(this).apply {
+            val block = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                background = cardBg(bgModule, lineColor, 12)
+                setPadding(dp(12), dp(8), dp(12), dp(8))
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT
+                ).apply { setMargins(0, 0, 0, dp(8)) }
+            }
+
+            val topRow = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
-                setPadding(0, dp(4), 0, dp(4))
             }
-            row.addView(TextView(this).apply {
+            topRow.addView(TextView(this).apply {
                 text = label
                 textSize = 11f
-                setTextColor(inkMuted)
-                layoutParams = LinearLayout.LayoutParams(dp(140), ViewGroup.LayoutParams.WRAP_CONTENT)
+                setTypeface(typeface, Typeface.BOLD)
+                setTextColor(inkColor)
+                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
             })
+            val gainTv = TextView(this).apply {
+                text = "0.0 dB"
+                textSize = 11f
+                setTextColor(accent)
+            }
+            topRow.addView(gainTv)
+            block.addView(topRow)
+
             val meter = LedMeterView(this).apply {
-                layoutParams = LinearLayout.LayoutParams(0, dp(12), 1f)
+                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(10)).apply {
+                    setMargins(0, dp(6), 0, dp(6))
+                }
             }
             bandMeters[id] = meter
-            row.addView(meter)
-            meterCard.addView(row)
+            block.addView(meter)
+
+            val sb = SeekBar(this).apply {
+                max = 48 // -12..+12 dB
+                progress = 24
+                progressTintList = ColorStateList.valueOf(accent2)
+                thumbTintList = ColorStateList.valueOf(accent)
+                isFocusable = true
+                setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                    override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                        val db = (progress / 2f) - 12f
+                        crossGains[id] = db
+                        gainTv.text = formatDb(db)
+                        if (fromUser) pushStateToService()
+                    }
+                    override fun onStartTrackingTouch(seekBar: SeekBar?) {}
+                    override fun onStopTrackingTouch(seekBar: SeekBar?) {}
+                })
+            }
+            block.addView(sb)
+            crossCard.addView(block)
         }
-        root.addView(meterCard)
+        root.addView(crossCard)
         root.addView(spacer(12))
 
         // 3. Output / Surround Mode Selector (NO room simulator)
@@ -310,7 +356,7 @@ class MainActivity : AppCompatActivity() {
                 layoutParams = LinearLayout.LayoutParams(dp(64), ViewGroup.LayoutParams.WRAP_CONTENT)
             })
             val sb = SeekBar(this).apply {
-                max = 48 // -12..+12 dB in 0.5 dB steps
+                max = 48
                 progress = 24
                 progressTintList = ColorStateList.valueOf(accent)
                 thumbTintList = ColorStateList.valueOf(accent2)
@@ -376,6 +422,13 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun pushStateToService() {
+        val crossArr = JSONArray()
+        crossGains.forEach { (id, gain) ->
+            crossArr.put(JSONObject().apply {
+                put("id", id)
+                put("gain", gain.toDouble())
+            })
+        }
         val bandsArr = JSONArray()
         eqFreqs.forEachIndexed { i, freq ->
             bandsArr.put(JSONObject().apply {
@@ -386,6 +439,7 @@ class MainActivity : AppCompatActivity() {
         val json = JSONObject().apply {
             put("enabled", dspEnabled)
             put("outputMode", outputMode)
+            put("crossover", crossArr)
             put("bands", bandsArr)
         }.toString()
         dspService?.applyStateJson(json)

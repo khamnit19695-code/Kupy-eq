@@ -24,9 +24,10 @@ import kotlin.math.log10
 
 /**
  * System-wide cross-app audio DSP service using Android AudioEffect APIs.
- * - Processes global mix (audioSessionId = 0) and per-app sessions via ACTION_OPEN_AUDIO_EFFECT_CONTROL_SESSION.
+ * - Uses high priority (1000) so system EQ overrides default flat sessions.
+ * - Combines 6-Band Crossover trim + 10-Band EQ into 31-band DynamicsProcessing (or Legacy Equalizer).
  * - Uses Visualizer(0) FFT for real-time per-band LED VU meters (NO MediaProjection / screen sharing).
- * - Supports Stereo / Mono / 5.1 / 5.1.2 / 7.1 / 7.1.2 channel modes via Virtualizer (NO room simulator).
+ * - Supports Stereo / Mono / 5.1 / 5.1.2 / 7.1 / 7.1.2 via Virtualizer + BassBoost LFE (NO room simulator).
  */
 class EqDspService : Service() {
 
@@ -34,10 +35,22 @@ class EqDspService : Service() {
         private const val TAG = "KupyEqDspService"
         private const val CHANNEL_ID = "kupy_eq_dsp_channel"
         private const val NOTIF_ID = 1001
+        private const val EFFECT_PRIORITY = 1000
+
         private val EQ_FREQS = floatArrayOf(
             20f, 25f, 31.5f, 40f, 50f, 63f, 80f, 100f, 125f, 160f,
             200f, 250f, 315f, 400f, 500f, 630f, 800f, 1000f, 1250f, 1600f,
             2000f, 2500f, 3150f, 4000f, 5000f, 6300f, 8000f, 10000f, 12500f, 16000f, 20000f
+        )
+
+        // 6 Crossover bands: (id, minHz, maxHz)
+        private val CROSS_RANGES = listOf(
+            Triple("Sub", 20f, 60f),
+            Triple("SubBass", 60f, 150f),
+            Triple("MidBass", 150f, 500f),
+            Triple("Mid", 500f, 2000f),
+            Triple("MidHi", 2000f, 6000f),
+            Triple("Hi", 6000f, 20000f)
         )
     }
 
@@ -51,9 +64,17 @@ class EqDspService : Service() {
     private var meterListener: ((String) -> Unit)? = null
 
     private var lastBands = FloatArray(EQ_FREQS.size) { 0f }
+    private val crossGains = mutableMapOf(
+        "Sub" to 0f,
+        "SubBass" to 0f,
+        "MidBass" to 0f,
+        "Mid" to 0f,
+        "MidHi" to 0f,
+        "Hi" to 0f
+    )
     private var dspEnabled = true
     private var outputMode = "stereo"
-    var activeBackendName: String = "DynamicsProcessing"
+    var activeBackendName: String = "Initializing..."
         private set
 
     inner class LocalBinder : Binder() {
@@ -127,9 +148,9 @@ class EqDspService : Service() {
                 enabled = true
             }
             visualizer = v
-            Log.i(TAG, "Visualizer(0) started for real-time per-band LED VU meters")
+            Log.i(TAG, "Visualizer(0) started")
         } catch (e: Exception) {
-            Log.w(TAG, "Visualizer unavailable (check RECORD_AUDIO permission): ${e.message}")
+            Log.w(TAG, "Visualizer unavailable: ${e.message}")
         }
     }
 
@@ -161,7 +182,6 @@ class EqDspService : Service() {
             }
             val rms = if (count > 0) kotlin.math.sqrt(sumSq / count) else 0.0
             val db = 20.0 * log10(rms.coerceAtLeast(1e-4))
-            // Map roughly [-50..0 dBFS] -> [-12..+8 VU scale]
             return ((db + 42.0) * 0.48 - 10.0).coerceIn(-12.0, 9.0)
         }
 
@@ -211,9 +231,16 @@ class EqDspService : Service() {
         if (dynamicsMap.containsKey(sessionId) || legacyEqMap.containsKey(sessionId)) return
 
         try {
-            val virt = Virtualizer(0, sessionId)
-            virtMap[sessionId] = virt
-        } catch (_: Exception) {}
+            virtMap[sessionId] = Virtualizer(EFFECT_PRIORITY, sessionId)
+        } catch (e: Exception) {
+            Log.w(TAG, "Virtualizer unavailable on session $sessionId: ${e.message}")
+        }
+
+        try {
+            bassMap[sessionId] = BassBoost(EFFECT_PRIORITY, sessionId)
+        } catch (e: Exception) {
+            Log.w(TAG, "BassBoost unavailable on session $sessionId: ${e.message}")
+        }
 
         try {
             val config = DynamicsProcessing.Config.Builder(
@@ -225,23 +252,25 @@ class EqDspService : Service() {
                 true
             ).build()
 
-            val dp = DynamicsProcessing(0, sessionId, config)
+            val dp = DynamicsProcessing(EFFECT_PRIORITY, sessionId, config)
             for (i in EQ_FREQS.indices) {
-                dp.setPostEqBandAllChannelsTo(i, DynamicsProcessing.EqBand(true, EQ_FREQS[i], lastBands[i]))
+                dp.setPostEqBandAllChannelsTo(i, DynamicsProcessing.EqBand(true, EQ_FREQS[i], combinedGainForFreq(i)))
             }
             dp.enabled = dspEnabled
             dynamicsMap[sessionId] = dp
             activeBackendName = "DynamicsProcessing 31-Band"
+            Log.i(TAG, "Attached DynamicsProcessing (priority $EFFECT_PRIORITY) to session $sessionId")
             return
         } catch (e: Exception) {
             Log.w(TAG, "DynamicsProcessing unavailable on session $sessionId: ${e.message}")
         }
 
         try {
-            legacyEqMap[sessionId] = Equalizer(0, sessionId).apply { enabled = dspEnabled }
-            bassMap[sessionId] = BassBoost(0, sessionId).apply { enabled = dspEnabled }
+            legacyEqMap[sessionId] = Equalizer(EFFECT_PRIORITY, sessionId).apply { enabled = dspEnabled }
             activeBackendName = "Legacy Equalizer"
+            Log.i(TAG, "Attached Legacy Equalizer (priority $EFFECT_PRIORITY) to session $sessionId")
         } catch (e: Exception) {
+            activeBackendName = "AudioEffect Blocked"
             Log.e(TAG, "Failed to attach AudioEffect to session $sessionId: ${e.message}")
         }
     }
@@ -253,12 +282,36 @@ class EqDspService : Service() {
         virtMap.remove(sessionId)?.let { try { it.release() } catch (_: Exception) {} }
     }
 
+    private fun crossGainForFreq(freq: Float): Float {
+        for ((id, minHz, maxHz) in CROSS_RANGES) {
+            if (freq >= minHz && freq <= maxHz) {
+                return crossGains[id] ?: 0f
+            }
+        }
+        return 0f
+    }
+
+    private fun combinedGainForFreq(index: Int): Float {
+        val freq = EQ_FREQS[index]
+        return (lastBands[index] + crossGainForFreq(freq)).coerceIn(-12f, 12f)
+    }
+
     fun applyStateJson(json: String) {
         try {
             val obj = JSONObject(json)
             dspEnabled = obj.optBoolean("enabled", true)
             if (obj.has("outputMode")) {
                 outputMode = obj.optString("outputMode", "stereo").lowercase()
+            }
+            val crossArr = obj.optJSONArray("crossover")
+            if (crossArr != null) {
+                for (i in 0 until crossArr.length()) {
+                    val item = crossArr.optJSONObject(i) ?: continue
+                    val id = item.optString("id", "")
+                    if (id.isNotEmpty()) {
+                        crossGains[id] = item.optDouble("gain", 0.0).toFloat().coerceIn(-12f, 12f)
+                    }
+                }
             }
             val bandsArr = obj.optJSONArray("bands")
             if (bandsArr != null) {
@@ -286,13 +339,25 @@ class EqDspService : Service() {
             "7.1.2" -> 1000
             else -> 150
         }
+        val bassStrength: Short = when (outputMode) {
+            "5.1" -> 250
+            "5.1.2" -> 350
+            "7.1" -> 450
+            "7.1.2" -> 550
+            else -> 0
+        }
 
         virtMap.values.forEach { virt ->
             try {
-                if (virt.strengthSupported) {
-                    virt.setStrength(virtStrength)
-                }
+                if (virt.strengthSupported) virt.setStrength(virtStrength)
                 virt.enabled = dspEnabled && outputMode != "mono" && virtStrength > 0
+            } catch (_: Exception) {}
+        }
+
+        bassMap.values.forEach { bass ->
+            try {
+                if (bass.strengthSupported) bass.setStrength(bassStrength)
+                bass.enabled = dspEnabled && bassStrength > 0
             } catch (_: Exception) {}
         }
 
@@ -300,7 +365,7 @@ class EqDspService : Service() {
             try {
                 dp.enabled = dspEnabled
                 for (i in EQ_FREQS.indices) {
-                    dp.setPostEqBandAllChannelsTo(i, DynamicsProcessing.EqBand(true, EQ_FREQS[i], lastBands[i]))
+                    dp.setPostEqBandAllChannelsTo(i, DynamicsProcessing.EqBand(true, EQ_FREQS[i], combinedGainForFreq(i)))
                 }
             } catch (_: Exception) {}
         }
@@ -314,7 +379,7 @@ class EqDspService : Service() {
                 val numBands = eq.numberOfBands.toInt()
                 for (b in 0 until numBands) {
                     val centerHz = eq.getCenterFreq(b.toShort()) / 1000f
-                    val gainDb = lastBands[findNearestBandIndex(centerHz)]
+                    val gainDb = combinedGainForFreq(findNearestBandIndex(centerHz))
                     eq.setBandLevel(b.toShort(), (gainDb * 100f).coerceIn(minMb, maxMb).toInt().toShort())
                 }
             } catch (_: Exception) {}

@@ -246,10 +246,10 @@ class EqDspService : Service() {
             val config = DynamicsProcessing.Config.Builder(
                 DynamicsProcessing.VARIANT_FAVOR_FREQUENCY_RESOLUTION,
                 2,
-                true, EQ_FREQS.size,
-                false, 0,
-                false, 0,
-                true
+                false, 0,             // preEq: disabled
+                false, 0,             // mbc: disabled
+                true, EQ_FREQS.size,  // postEq: enabled (31 bands)
+                false                 // limiter: disabled (prevents muting global mix)
             ).build()
 
             val dp = DynamicsProcessing(EFFECT_PRIORITY, sessionId, config)
@@ -259,7 +259,7 @@ class EqDspService : Service() {
             dp.enabled = dspEnabled
             dynamicsMap[sessionId] = dp
             activeBackendName = "DynamicsProcessing 31-Band"
-            Log.i(TAG, "Attached DynamicsProcessing (priority $EFFECT_PRIORITY) to session $sessionId")
+            Log.i(TAG, "Attached DynamicsProcessing (postEq 31-band, priority $EFFECT_PRIORITY) to session $sessionId")
             return
         } catch (e: Exception) {
             Log.w(TAG, "DynamicsProcessing unavailable on session $sessionId: ${e.message}")

@@ -1,0 +1,14 @@
+[Unit]
+Description=kupy eq System-Wide Cross-App DSP Web Server
+After=network.target sound.target
+
+[Service]
+Type=simple
+WorkingDirectory=/home/pi/kupy-eq-app/raspberry-pi
+ExecStart=/usr/bin/python3 /home/pi/kupy-eq-app/raspberry-pi/server.py
+Restart=on-failure
+RestartSec=3
+Environment=KUPY_PORT=8080
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,10 @@
+{
+  "name": "kupy eq — Studio Console DSP",
+  "short_name": "kupy eq",
+  "description": "Cross-app system-wide equalizer & DSP console for Raspberry Pi, Android, and Android TV",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "background_color": "#0e0814",
+  "theme_color": "#f43f97",
+  "orientation": "landscape"
+}

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">kupy eq</string>
+    <string name="notif_channel_name">kupy eq System DSP</string>
+    <string name="notif_text">กำลังประมวลผลเสียงข้ามแอปแบบ System-Wide (ไม่แชร์หน้าจอ)</string>
+</resources>

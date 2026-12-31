@@ -1,0 +1,10 @@
+__pycache__/
+*.pyc
+*.pyo
+.DS_Store
+state.json
+camilladsp_eq.yml
+android/.gradle/
+android/local.properties
+android/app/build/
+android/build/
